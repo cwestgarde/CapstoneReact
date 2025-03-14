@@ -1,0 +1,75 @@
+#:import MapView kivy_garden.mapview.MapView
+#:import dp kivy.metrics.dp
+
+<GeofencingMap>:
+    zoom: 15
+    lat: 50.664440
+    lon: -120.342985
+    map_source: 'osm'
+
+    FloatLayout:
+        size_hint: 1, 1
+
+        MapView:
+            id: mapview
+            size_hint: 1, 1
+            pos_hint: {'x': 0, 'y': 0}
+            lat: root.lat
+            lon: root.lon
+            zoom: root.zoom
+
+        # Status label (horizontal)
+        MDLabel:
+            id: status_label
+            text: "Status: Not tracking"
+            halign: 'center'
+            theme_text_color: 'Primary'
+            bold: True
+            size_hint_x: 0.8
+            pos_hint: {'top': 1}
+            height: dp(40)
+
+        # Bottom control panel (Drawing & Clear)
+        BoxLayout:
+            id: control_panel
+            size_hint: 1, None
+            height: dp(48)
+            pos_hint: {'x': 0, 'y': 0}
+            padding: dp(10)
+            spacing: dp(10)
+
+            MDRaisedButton:
+                id: draw_button
+                text: 'Start Drawing'
+                on_press: root.toggle_drawing_mode()
+                size_hint_x: 0.5
+                height: dp(40)
+
+            MDRaisedButton:
+                text: 'Clear'
+                on_press: root.clear_polygon()
+                size_hint_x: 0.5
+                height: dp(40)
+
+        # Left-side zoom buttons
+        BoxLayout:
+            orientation: 'vertical'
+            size_hint: None, None
+            size: dp(48), dp(128)
+            pos_hint: {'x': 1, 'y':1}
+            spacing: dp(8)
+            padding: dp(8)
+
+            MDFloatingActionButton:
+                icon: "magnify-plus"
+                on_press: root.zoom_in()
+                size_hint: None, None
+                size: dp(48), dp(48)
+                elevation: 4
+
+            MDFloatingActionButton:
+                icon: "magnify-minus"
+                on_press: root.zoom_out()
+                size_hint: None, None
+                size: dp(48), dp(48)
+                elevation: 4

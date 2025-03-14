@@ -45,6 +45,7 @@ requirements = python3,kivy,pymavlink,pyserial, cython, pyjnius, usb4a, usbseria
 # Android permissions
 android.permissions = android.permission.USB_PERMISSION
 android:permissions = android.hardware.usb.host
+android.permissions = INTERNET, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION
 
 # (str) Custom source folders for requirements
 # Sets custom source for any requirements with recipes
