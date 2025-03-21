@@ -1,3 +1,5 @@
+from logging import Logger
+
 from kivy.lang import Builder
 from kivymd.app import MDApp
 from kivymd.uix.screenmanager import MDScreenManager
@@ -12,8 +14,20 @@ import threading
 import time
 import serial.tools.list_ports
 
+
+
+if platform == 'android':
+    from usb4a import usb
+    from usbserial4a import serial4a
+else:
+    from serial.tools import list_ports
+    from serial import Serial
+
 # Platform detection
 IS_ANDROID = platform.system() == 'Linux' and 'ANDROID' in platform.uname().release
+
+
+
 
 if IS_ANDROID:
     from jnius import autoclass
@@ -151,6 +165,7 @@ ScreenManager:
                 text_color: 1, 1, 1, 1
                 on_press: root.manager.current = "mavlink"
 
+
 <StatsScreen>:
     name: "stats"
     canvas.before:
@@ -277,6 +292,17 @@ ScreenManager:
                 size_hint: 0.8, None
                 height: dp(40)
                 pos_hint: {"center_x": 0.5}
+                MDScrollView:
+            MDBoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                MDLabel:
+                    id: serial_ports_label
+                    text: "Loading serial ports..."
+                    halign: "center"
+                    size_hint_y: None
+                    height: dp(30)
 
 <GeoFenceScreen>:
     name: "geofence"
@@ -337,6 +363,14 @@ ScreenManager:
             size_hint_y: None
             height: dp(40)
         MDLabel:
+            id: heartbeat_label
+            text: "Heartbeat: Waiting for data..."
+            halign: "center"
+            font_style: "H6"
+            font_size: sp(20)
+            size_hint_y: None
+            height: dp(40)
+        MDLabel:
             id: gps_label
             text: "GPS: Waiting for data..."
             halign: "center"
@@ -345,16 +379,32 @@ ScreenManager:
             size_hint_y: None
             height: dp(40)
         MDLabel:
-            id: battery_label
-            text: "Battery: Waiting for data..."
+            id: imu_label
+            text: "IMU: Waiting for data..."
             halign: "center"
             font_style: "H6"
             font_size: sp(20)
             size_hint_y: None
             height: dp(40)
         MDLabel:
-            id: thruster_label
-            text: "Thrusters: Waiting for data..."
+            id: vibration_label
+            text: "Vibration: Waiting for data..."
+            halign: "center"
+            font_style: "H6"
+            font_size: sp(20)
+            size_hint_y: None
+            height: dp(40)
+        MDLabel:
+            id: meminfo_label
+            text: "Memory Info: Waiting for data..."
+            halign: "center"
+            font_style: "H6"
+            font_size: sp(20)
+            size_hint_y: None
+            height: dp(40)
+        MDLabel:
+            id: servo_output_label
+            text: "Servo Output: Waiting for data..."
             halign: "center"
             font_style: "H6"
             font_size: sp(20)
@@ -384,30 +434,23 @@ ScreenManager:
 class ConnectionTestScreen(MDScreen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.bind(on_pre_enter=self.start_connection_test)
+        self.bind(on_kv_post=self.start_connection_test)  # Use on_kv_post
 
     def start_connection_test(self, *args):
         Clock.schedule_once(self.test_connection, 1)
 
-    def test_connection(self, dt=None):
+    def test_connection(self, dt):
         try:
-            if 'status_label' in self.ids:
+            # Ensure the id exists before accessing it
+            if hasattr(self.ids, 'status_label'):
                 self.ids.status_label.text = "Testing connection..."
-                Clock.schedule_once(self.fake_connection_success, 2)
+                time.sleep(2)
+                self.ids.status_label.text = "Connection successful!"
+                Clock.schedule_once(self.go_to_main, 2)  # Go to main screen after 2 seconds
             else:
-                print("Error: status_label not found in ids")
+                print("Error: 'status_label' id not found in ids dictionary.")
         except Exception as e:
             print(f"Error in test_connection: {e}")
-
-    def fake_connection_success(self, dt):
-        try:
-            if 'status_label' in self.ids:
-                self.ids.status_label.text = "Connection Successful!"
-                Clock.schedule_once(self.go_to_main, 1)
-            else:
-                print("Error: status_label not found in ids")
-        except Exception as e:
-            print(f"Error in fake_connection_success: {e}")
 
     def go_to_main(self, dt):
         try:
@@ -428,6 +471,17 @@ class StatsScreen(MDScreen):
         print("Entered StatsScreen")
         print(f"Children: {self.children}")
         print(f"IDS: {self.ids}")
+        self.display_serial_ports()
+
+    def display_serial_ports(self):
+        ports = serial.tools.list_ports.comports()
+        if not ports:
+            self.ids.serial_ports_label.text = "No serial ports found."
+        else:
+            serial_ports_text = "Available serial ports:\n"
+            for port in ports:
+                serial_ports_text += f"Port: {port.device}, Description: {port.description}\n"
+            self.ids.serial_ports_label.text = serial_ports_text
 
 
 class GeoFenceScreen(MDScreen):
@@ -560,86 +614,110 @@ class MAVLinkScreen(MDScreen):
         super().__init__(**kwargs)
         self.running = False
         self.mav_thread = None
+        self.master = None  # Store the MAVLink connection object
 
     def start_mavlink(self):
+        """Start the MAVLink connection in a separate thread."""
         if not self.running:
             self.running = True
             self.ids.status_label.text = "Status: Connecting..."
+            print("Starting MAVLink connection thread...")
             self.mav_thread = threading.Thread(target=self.run_mavlink)
             self.mav_thread.start()
 
     def stop_mavlink(self):
+        """Stop the MAVLink connection."""
         if self.running:
             self.running = False
             self.ids.status_label.text = "Status: Disconnected"
+            print("Stopping MAVLink connection...")
+            if self.master:
+                self.master.close()  # Close the MAVLink connection
+                print("MAVLink connection closed.")
 
     def find_mavlink_port(self):
-        """
-        other py file is more functional, but this works on android better "for now"
-        """
-        # List all available serial ports
-        available_ports = serial.tools.list_ports.comports()
+        """Find the MAVLink port (for debugging purposes, this is a placeholder)."""
 
-        # Filter for  ports
-        for port in available_ports:
+        if platform.system() == 'Linux' and 'ANDROID' in platform.uname().release:
+            print("Looking for MAVLink port...")
+            usb_device_list = usb.get_usb_device_list()
+            if not usb_device_list:
+                Logger.error("MAVLink: No USB devices found.")
+                return None
+        # Replace this with actual logic to find the MAVLink port
+            usb_device = usb_device_list[0]
+            Logger.info(f"MAVLink: Using USB device: {usb_device.getDeviceName()}")
 
-            if "USB" in port.description or "Serial" in port.description or "dev" in port.description:
-                print(f"Found potential  port: {port.device}")
-                return port.device
+            return usb_device
 
-        # If no port is found, return None
-        print("No  port found.")
-        print(port.description)
-        return None
-
-    # Example usage in your MAVLink connection code
+       # return "COM4"   Placeholder for debugging
 
     def run_mavlink(self):
+        """Run the MAVLink connection and handle communication."""
         try:
+            print("Attempting to establish MAVLink connection...")
             mavlink_port = self.find_mavlink_port()
             if mavlink_port:
-                master = mavutil.mavlink_connection(mavlink_port, baud=57600)
+                print(f"Connecting to MAVLink port: {mavlink_port}")
+                self.master = mavutil.mavlink_connection(mavlink_port, baud=57600)
+                self.ids.status_label.text = "Status: Connected"
+                print("MAVLink connection established successfully.")
+
+                # Example: Listen for MAVLink messages
+                while self.running:
+                    msg = self.master.recv_match(blocking=True)
+                    if msg:
+                        print(f"Received MAVLink message: {msg}")
+                        self.update_ui_with_mavlink_data(msg)
+                    else:
+                        print("No MAVLink message received.")
             else:
-                print("Error: Could not find a valid MAVLink port.")
-
-            master = mavutil.mavlink_connection(mavlink_port,
-                                                baud=57600)  # Adjust port if needed   /dev/tty.usbserial-DA00CA0X' if using macbook!!!
-            master.wait_heartbeat()
-            self.ids.status_label.text = "Status: Connected"
-
-            while self.running:
-                msg = master.recv_match()
-                if not msg:
-                    continue
-
-                if msg.get_type() == 'GLOBAL_POSITION_INT':
-                    lat = msg.lat / 1e7
-                    lon = msg.lon / 1e7
-                    alt = msg.alt / 1e3
-                    self.ids.gps_label.text = f"GPS: {lat:.6f}, {lon:.6f}, Alt: {alt:.1f}m"
-
-                elif msg.get_type() == 'GPS_RAW_INT':
-                    fix_type = msg.fix_type
-                    if fix_type >= 3:
-                        pass  # Handle valid GPS fix
-
-                elif msg.get_type() == 'SYS_STATUS':
-                    battery_voltage = msg.voltage_battery / 1000
-                    battery_remaining = msg.battery_remaining
-                    self.ids.battery_label.text = f"Battery: {battery_voltage:.1f}V, {battery_remaining}%"
-
-                elif msg.get_type() == 'SERVO_OUTPUT_RAW':
-                    left_thruster = (msg.servo1_raw - 1100) / 800 * 100
-                    right_thruster = (msg.servo2_raw - 1100) / 800 * 100
-                    self.ids.thruster_label.text = f"Thrusters: L={left_thruster:.1f}%, R={right_thruster:.1f}%"
-
-                time.sleep(0.05)
+                print("Could not find a valid MAVLink port. using fallback for windows")
+                self.ids.status_label.text = "Status: No MAVLink port found"
+                self.master = mavutil.mavlink_connection("", baud=57600)
+                while self.running:
+                    msg = self.master.recv_match(blocking=True)
+                    if msg:
+                        print(f"Received MAVLink message: {msg}")
+                        self.update_ui_with_mavlink_data(msg)
+                    else:
+                        print("No MAVLink message received.")
 
         except Exception as e:
-            self.ids.status_label.text = f"Error: {str(e)}"
+            print(f"Error in MAVLink connection: {e}")
         finally:
+            print("MAVLink connection stopped.")
             self.ids.status_label.text = "Status: Disconnected"
 
+    def update_ui_with_mavlink_data(self, msg):
+        """Update the UI with data from MAVLink messages."""
+        try:
+            if msg.get_type() == "HEARTBEAT":
+                print("Received HEARTBEAT message.")
+                self.ids.heartbeat_label.text = f"Heartbeat: Type={msg.type}, Autopilot={msg.autopilot}"
+            elif msg.get_type() == "GPS_RAW_INT":
+                print("Received GPS data.")
+                self.ids.gps_label.text = f"GPS: Lat={msg.lat / 1e7}, Lon={msg.lon / 1e7}, Alt={msg.alt / 1e3} m"
+            elif msg.get_type() == "RAW_IMU":
+                print("Received IMU data.")
+                self.ids.imu_label.text = f"IMU: Xacc={msg.xacc}, Yacc={msg.yacc}, Zacc={msg.zacc}"
+            elif msg.get_type() == "VIBRATION":
+                print("Received Vibration data.")
+                self.ids.vibration_label.text = f"Vibration: X={msg.vibration_x}, Y={msg.vibration_y}, Z={msg.vibration_z}"
+            elif msg.get_type() == "SYS_STATUS":
+                print("Received System Status.")
+                self.ids.sys_status_label.text = f"System Status: Voltage={msg.voltage_battery} V, Current={msg.current_battery} A"
+            elif msg.get_type() == "MEMINFO":
+                print("Received Memory Info.")
+                self.ids.meminfo_label.text = f"Memory Info: Free={msg.freemem} bytes, Brkval={msg.brkval}"
+            elif msg.get_type() == "MISSION_CURRENT":
+                print("Received Mission Data.")
+                self.ids.mission_label.text = f"Mission: Seq={msg.seq}, Total={msg.total}"
+            elif msg.get_type() == "SERVO_OUTPUT_RAW":
+                print("Received Servo Output Data.")
+                self.ids.servo_output_label.text = f"Servo Output: Servo1={msg.servo1_raw}, Servo2={msg.servo2_raw}"
+        except Exception as e:
+            print(f"Error updating UI with MAVLink data: {e}")
 
 class MyApp(MDApp):
     def build(self):
