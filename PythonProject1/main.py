@@ -7,7 +7,6 @@ from kivy.core.audio import SoundLoader
 from kivy.graphics import Color, Rectangle
 from kivy.metrics import dp, sp
 from kivy.uix.label import Label
-import platform
 from pymavlink import mavutil
 import threading
 import time
@@ -23,6 +22,22 @@ from kivy.core.audio import SoundLoader
 from kivy.properties import ListProperty, BooleanProperty, NumericProperty
 from kivy.clock import Clock
 from kivy_garden.mapview import MapView, MapMarker
+from kivy.utils import platform as core_platform
+
+if core_platform == 'android':
+    from usb4a import usb
+    from usbserial4a import serial4a
+    from jnius import autoclass
+
+    activity = autoclass('org.kivy.android.PythonActivity').mActivity
+    Context = autoclass('android.content.Context')
+
+try:
+    from pymavlink.dialects.v20 import common as mavlink2
+
+    MAVLINK_AVAILABLE = True
+except ImportError:
+    MAVLINK_AVAILABLE = False
 
 KV = '''
 ScreenManager:
@@ -31,11 +46,11 @@ ScreenManager:
     StatsScreen:
     MAVLinkScreen:
     MapsScreen:
-    
+
 <MapsScreen>:
     name: "maps" 
     RelativeLayout:
-   
+
         GeofencingMap:
             id: map_view
             zoom: 15
@@ -44,7 +59,7 @@ ScreenManager:
             map_source: 'osm'
             on_kv_post: self.set_status_label(root.ids.status_label)
             on_kv_post: self.center_on(self.lat, self.lon)
-            
+
         # Top bar with status and sound controls
         BoxLayout:
             orientation: 'vertical'
@@ -121,7 +136,7 @@ ScreenManager:
                         halign: 'left'
                         valign: 'center'
 
-        
+
         # Bottom-left zoom controls
         BoxLayout:
             size_hint: None, None
@@ -178,7 +193,7 @@ ScreenManager:
                 md_bg_color: 0.9, 0.3, 0.3, 1
                 elevation_normal: 4
                 on_press: root.ids.map_view.clear_polygon()   
-                
+
 <ConnectionTestScreen>:
     name: "connection_test"
     canvas.before:
@@ -297,27 +312,27 @@ ScreenManager:
         Rectangle:
             pos: self.pos
             size: self.size
-            
+
     BoxLayout:
         orientation: 'vertical'
         spacing: dp(10)
-        
+
         # Top bar with back button
         BoxLayout:
             size_hint_y: None
             height: dp(48)
             padding: dp(10)
             spacing: dp(10)
-            
+
             Widget:  # Spacer to push button to the right
                 size_hint_x: 1
-            
+
             MDRaisedButton:
                 text: 'Back to Main'
                 on_press: root.manager.current = "main"
                 size_hint_x: None
                 width: dp(120)
-        
+
         # Scrollable content area
         MDScrollView:
             MDBoxLayout:
@@ -335,6 +350,7 @@ ScreenManager:
                         size: self.size
                 MDLabel:
                     text: "Battery Level"
+                    id: battery_text
                     halign: "center"
                     theme_text_color: "Custom"
                     text_color: 0.2, 0.2, 0.2, 1
@@ -343,12 +359,14 @@ ScreenManager:
                     size_hint_y: None
                     height: dp(40)
                 MDProgressBar:
+                    id: battery_bar
                     value: 50
                     size_hint: 0.8, None
                     height: dp(20)
                     pos_hint: {"center_x": 0.5}
                 MDLabel:
-                    text: "MAVLink Alerts/Errors"
+                    id: speed_text
+                    text: "Speed: --"
                     halign: "center"
                     theme_text_color: "Custom"
                     text_color: 0.2, 0.2, 0.2, 1
@@ -357,12 +375,8 @@ ScreenManager:
                     size_hint_y: None
                     height: dp(40)
                 MDLabel:
-                    text: "No Errors"
-                    halign: "center"
-                    size_hint_y: None
-                    height: dp(30)
-                MDLabel:
-                    text: "Propulsion Status"
+                    id: gps_status
+                    text: "GPS: Waiting..."
                     halign: "center"
                     theme_text_color: "Custom"
                     text_color: 0.2, 0.2, 0.2, 1
@@ -370,73 +384,8 @@ ScreenManager:
                     font_size: sp(20)
                     size_hint_y: None
                     height: dp(40)
-                MDLabel:
-                    text: "Running"
-                    halign: "center"
-                    size_hint_y: None
-                    height: dp(30)
-                MDLabel:
-                    text: "Throttle"
-                    halign: "center"
-                    theme_text_color: "Custom"
-                    text_color: 0.2, 0.2, 0.2, 1
-                    font_style: "H6"
-                    font_size: sp(20)
-                    size_hint_y: None
-                    height: dp(40)
-                MDSlider:
-                    min: 0
-                    max: 100
-                    value: 50
-                    size_hint: 0.8, None
-                    height: dp(40)
-                    pos_hint: {"center_x": 0.5}
-                MDLabel:
-                    text: "Speed"
-                    halign: "center"
-                    theme_text_color: "Custom"
-                    text_color: 0.2, 0.2, 0.2, 1
-                    font_style: "H6"
-                    font_size: sp(20)
-                    size_hint_y: None
-                    height: dp(40)
-                MDLabel:
-                    text: "45 km/h"
-                    halign: "center"
-                    size_hint_y: None
-                    height: dp(30)
-                MDLabel:
-                    text: "Steering"
-                    halign: "center"
-                    theme_text_color: "Custom"
-                    text_color: 0.2, 0.2, 0.2, 1
-                    font_style: "H6"
-                    font_size: sp(20)
-                    size_hint_y: None
-                    height: dp(40)
-                MDSlider:
-                    min: -100
-                    max: 100
-                    value: 0
-                    size_hint: 0.8, None
-                    height: dp(40)
-                    pos_hint: {"center_x": 0.5}
-                MDLabel:
-                    text: "Roll"
-                    halign: "center"
-                    theme_text_color: "Custom"
-                    text_color: 0.2, 0.2, 0.2, 1
-                    font_style: "H6"
-                    font_size: sp(20)
-                    size_hint_y: None
-                    height: dp(40)
-                MDSlider:
-                    min: -100
-                    max: 100
-                    value: 0
-                    size_hint: 0.8, None
-                    height: dp(40)
-                    pos_hint: {"center_x": 0.5}
+
+
 
 <MAVLinkScreen>:
     name: "mavlink"
@@ -453,61 +402,30 @@ ScreenManager:
         pos_hint: {"center_x": 0.5, "center_y": 0.5}
         size_hint: 0.9, 0.9
         MDLabel:
-            id: status_label
-            text: "Status: Disconnected"
-            halign: "center"
-            font_style: "H6"
-            font_size: sp(20)
+            id: lbl_status
+            text: 'Status: Not Connected'
             size_hint_y: None
-            height: dp(60)
-        MDLabel:
-            id: gps_label
-            text: "GPS: Waiting for data..."
-            halign: "center"
-            font_style: "H6"
-            font_size: sp(18)
-            size_hint_y: None
-            height: dp(80)
-        MDLabel:
-            id: battery_label
-            text: "Battery: Waiting for data..."
-            halign: "center"
-            font_style: "H6"
-            font_size: sp(18)
-            size_hint_y: None
-            height: dp(60)
-        MDLabel:
-            id: thruster_label
-            text: "Thrusters: Waiting for data..."
-            halign: "center"
-            font_style: "H6"
-            font_size: sp(18)
-            size_hint_y: None
-            height: dp(40)
+            height: '40dp'
+        MDScrollView:
+            TextInput:
+                id: txt_debug
+                readonly: True
+                size_hint_y: None
+                height: max(self.minimum_height, 300)
+                font_size: '12sp'
+                text: ''
+                multiline: True
         MDRaisedButton:
-            text: "Start Connection"
-            size_hint: 0.5, None
-            height: dp(50)
-            pos_hint: {"center_x": 0.5}
-            on_press: root.start_mavlink()
-        MDRaisedButton:
-            text: "Stop Connection"
-            size_hint: 0.5, None
-            height: dp(50)
-            pos_hint: {"center_x": 0.5}
-            on_press: root.stop_mavlink()
+            text: 'Scan & Connect'
+            size_hint_y: None
+            height: '50dp'
+            on_release: root.scan_and_connect()
         MDRaisedButton:
             text: "Set Home Position"
             size_hint: 0.5, None
             height: dp(50)
             pos_hint: {"center_x": 0.5}
-            on_press: root.set_home_position()
-        MDRaisedButton:
-            text: "Return to Home"
-            size_hint: 0.5, None
-            height: dp(50)
-            pos_hint: {"center_x": 0.5}
-            on_press: root.return_to_home()
+            on_press: root.set_home_position()     
         MDRaisedButton:
             text: "Back to Main"
             size_hint: 0.5, None
@@ -565,89 +483,142 @@ class StatsScreen(MDScreen):
         print(f"Children: {self.children}")
         print(f"IDS: {self.ids}")
 
+    def update_battery_level(self, percent):
+        self.ids.battery_bar.value = percent
+        self.ids.battery_text.text = f"{int(percent)}%"
+
+    def update_speed(self, speed):
+        self.ids.speed_text.text = f"{speed:.1f} km/h"
+
+    def update_gps_status(self, text):
+        self.ids.gps_status.text = text
+
+
 class MAVLinkScreen(MDScreen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.running = False
-        self.mav_thread = None
-        self.last_gps_fix = None
-        self.last_gps_time = 0
+        self.serial_port = None
+        self.mav = None
+        self.read_thread = None
+        self.last_gps_msg = None
+        self.last_heartbeat_time = 0
+        self.last_ui_update = 0
         self.home_position = None  # Store home position
-        self.current_position = None  # Store current position
 
-    def start_mavlink(self):
-        if not self.running:
-            self.running = True
-            self.ids.status_label.text = "Status: Connecting..."
-            self.mav_thread = threading.Thread(target=self.run_mavlink)
-            self.mav_thread.daemon = True  # Make thread daemon so it exits when app closes
-            self.mav_thread.start()
+    def build(self):
+        return Builder.load_string(KV)
 
-    def stop_mavlink(self):
-        if self.running:
-            self.running = False
-            self.ids.status_label.text = "Status: Disconnected"
+    def get_stats_screen(self):
+        return self.manager.get_screen("stats")
 
-    def find_mavlink_port(self):
-        available_ports = serial.tools.list_ports.comports()
-        for port in available_ports:
-            if "USB" in port.description or "Serial" in port.description or "dev" in port.description:
-                print(f"Found potential port: {port.device}")
-                return port.device
-        print("No MAVLink port found")
-        return None
+    @mainthread
+    def log(self, msg):
+        debug = self.ids.txt_debug
+        debug.text += f"{msg}\n"
+        debug.cursor = (0, len(debug.text))
 
-    def run_mavlink(self):
-        try:
-            mavlink_port = self.find_mavlink_port()
-            if not mavlink_port:
-                self.update_status("No MAVLink port found")
-                return
+    @mainthread
+    def set_status(self, msg):
+        self.ids.lbl_status.text = f"Status: {msg}"
 
-            master = mavutil.mavlink_connection(mavlink_port, baud=57600)
-            master.wait_heartbeat()
-            self.update_status("Status: Connected")
+    def scan_and_connect(self):
+        if core_platform != 'android':
+            self.log("Not running on Android.")
+            return
 
-            # Request data streams at higher rate
-            master.mav.request_data_stream_send(
-                master.target_system, master.target_component,
-                mavutil.mavlink.MAV_DATA_STREAM_POSITION, 4, 1
-            )
+        usb_devices = usb.get_usb_device_list()
+        if not usb_devices:
+            self.log("[USB] No devices found.")
+            return
 
-            while self.running:
-                msg = master.recv_match()
-                if not msg:
+        device_name = usb_devices[0].getDeviceName()
+        self.log(f"[USB] Found device: {device_name}")
+
+        device = usb.get_usb_device(device_name)
+        manager = activity.getSystemService(Context.USB_SERVICE)
+
+        if not manager.hasPermission(device):
+            self.log("[USB] Requesting permission...")
+            manager.requestPermission(device, None)
+            time.sleep(2)
+
+        if not usb.has_usb_permission(device):
+            self.set_status("Permission Denied")
+            return
+
+        self.serial_port = serial4a.get_serial_port(device_name, 57600)
+        time.sleep(2)
+
+        if not self.serial_port:
+            self.set_status("Serial port failed")
+            return
+
+        self.set_status("Connected")
+        self.log("[USB] Serial port opened.")
+
+        if MAVLINK_AVAILABLE:
+            self.mav = mavlink2.MAVLink(self.serial_port)
+            self.read_thread = threading.Thread(target=self.read_loop)
+            self.read_thread.daemon = True
+            self.read_thread.start()
+        else:
+            self.log("[ERR] MAVLink not available.")
+
+    def read_loop(self):
+        self.log("[MAVLink] Starting MAVLink read thread...")
+        while True:
+            try:
+                chunk = self.serial_port.read(64)
+                if not chunk:
                     continue
 
-                if msg.get_type() == 'GLOBAL_POSITION_INT':
-                    self.process_global_position(msg)
-                elif msg.get_type() == 'GPS_RAW_INT':
-                    self.process_gps_raw(msg)
-                elif msg.get_type() == 'HOME_POSITION':
-                    self.process_home_position(msg)
+                for byte in chunk:
+                    try:
+                        msg = self.mav.parse_char(bytes([byte]))
+                        if msg:
+                            if msg.get_type() == "GPS_RAW_INT":
+                                self.last_gps_msg = msg
+                            elif msg.get_type() == "HEARTBEAT":
+                                self.last_heartbeat_time = time.time()
 
-                time.sleep(0.05)
+                    except Exception:
+                        continue
 
-        except Exception as e:
-            self.update_status(f"Error: {str(e)}")
-        finally:
-            self.update_status("Status: Disconnected")
+                # Every 2 seconds, update the UI
+                now = time.time()
+                if now - self.last_ui_update > 2:
+                    self.update_ui_from_messages()
+                    self.last_ui_update = now
 
-    def process_global_position(self, msg):
-        lat = msg.lat / 1e7
-        lon = msg.lon / 1e7
-        alt = msg.alt / 1e3
-        self.current_position = (lat, lon, alt)
-        self.update_gps_display(lat, lon, alt, 3, 0)  # Assume 3D fix
+            except Exception as e:
+                import traceback
+                self.log(f"[ERR] {e}\n{traceback.format_exc()}")
+                break
 
-    def process_gps_raw(self, msg):
-        lat = msg.lat / 1e7
-        lon = msg.lon / 1e7
-        alt = msg.alt / 1e3
-        fix_type = msg.fix_type
-        satellites = msg.satellites_visible
-        self.current_position = (lat, lon, alt)
-        self.update_gps_display(lat, lon, alt, fix_type, satellites)
+    @mainthread
+    def update_ui_from_messages(self):
+        stats = self.get_stats_screen()
+
+        if self.last_gps_msg:
+            lat = self.last_gps_msg.lat / 1e7
+            lon = self.last_gps_msg.lon / 1e7
+            alt = self.last_gps_msg.alt / 1e3
+            sats = self.last_gps_msg.satellites_visible
+
+            gps_text = f"GPS: Lat {lat:.6f}, Lon {lon:.6f}, Alt {alt:.1f}m, Sats: {sats}"
+            self.log(gps_text)
+            app = MDApp.get_running_app()
+            app.gps_lat = lat
+            app.gps_lon = lon
+            stats.update_gps_status(gps_text)
+
+
+        # Example: Set fake battery level for now
+        stats.update_battery_level(72)
+
+        # Example: Set speed from global_position_int if available
+        if hasattr(self, 'last_speed'):
+            stats.update_speed(self.last_speed)
 
     def process_home_position(self, msg):
         lat = msg.latitude / 1e7
@@ -694,10 +665,6 @@ class MAVLinkScreen(MDScreen):
         # self.send_guided_mode()
         # self.send_nav_command(lat2, lon2, alt2)
 
-    @mainthread
-    def update_status(self, message):
-        self.ids.status_label.text = message
-
 
 class PolygonLines(Widget):
     def __init__(self, **kwargs):
@@ -710,6 +677,7 @@ class PolygonLines(Widget):
 
     def update_points(self, points):
         self.line.points = points
+
 
 class GeofencingMap(MapView):
     polygon_points = ListProperty([])
@@ -829,9 +797,12 @@ class GeofencingMap(MapView):
         self.zoom = max(self.zoom - 1, self.min_zoom)
 
     def simulate_position_update(self, dt):
-        current_lat = self.user_marker.lat
-        current_lon = self.user_marker.lon
-        self.update_user_position(current_lat, current_lon)
+        app = MDApp.get_running_app()
+        lat = app.gps_lat
+        lon = app.gps_lon
+
+        if lat != 0.0 and lon != 0.0:  # Make sure it's initialized
+            self.update_user_position(lat, lon)
 
     def update_user_position(self, lat, lon):
         previous_status = self.geofence_status
@@ -873,6 +844,8 @@ class MapsScreen(MDScreen):
 
 
 class MyApp(MDApp):
+    gps_lat = NumericProperty(0.0)
+    gps_lon = NumericProperty(0.0)
     def build(self):
         self.theme_cls.primary_palette = "LightBlue"
         sm = MDScreenManager()
@@ -883,6 +856,6 @@ class MyApp(MDApp):
         sm.add_widget(MapsScreen(name="maps"))
         return Builder.load_string(KV) or sm
 
+
 if __name__ == "__main__":
     MyApp().run()
-
