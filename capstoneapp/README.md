@@ -1,3 +1,0 @@
-# capstoneapp
- 
-# CapstoneProjectReact
