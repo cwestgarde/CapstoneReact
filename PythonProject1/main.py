@@ -10,6 +10,7 @@ from kivy.uix.label import Label
 from pymavlink import mavutil
 import threading
 import time
+import os
 import serial.tools.list_ports
 from kivy_garden.mapview import MapView, MapMarker
 from kivy.properties import ListProperty, BooleanProperty, NumericProperty
@@ -25,6 +26,39 @@ from kivy_garden.mapview import MapView, MapMarker
 from kivy.utils import platform as core_platform
 
 if core_platform == 'android':
+    from android.storage import app_storage_path
+    from android import mActivity
+    from jnius import autoclass
+    import os
+
+    def extract_asset_to_storage(filename):
+        private_storage = app_storage_path()
+        target_dir = os.path.join(private_storage, 'assets')
+        os.makedirs(target_dir, exist_ok=True)
+
+        target_file = os.path.join(target_dir, filename)
+
+        if not os.path.exists(target_file):
+            asset_manager = mActivity.getAssets()
+            input_stream = asset_manager.open(f"assets/{filename}")
+            with open(target_file, 'wb') as out_file:
+                buffer = bytearray(1024)
+                while True:
+                    read_count = input_stream.read(buffer)
+                    if read_count == -1:
+                        break
+                    out_file.write(buffer[:read_count])
+                input_stream.close()
+
+        return target_file
+else:
+    from kivy.resources import resource_find
+
+    def extract_asset_to_storage(filename):
+        return resource_find(f"assets/{filename}")
+
+
+if core_platform == 'android':
     from usb4a import usb
     from usbserial4a import serial4a
     from jnius import autoclass
@@ -38,6 +72,8 @@ try:
     MAVLINK_AVAILABLE = True
 except ImportError:
     MAVLINK_AVAILABLE = False
+
+
 
 KV = '''
 ScreenManager:
@@ -293,11 +329,11 @@ ScreenManager:
             pos_hint: {"center_x": 0.5}
             spacing: dp(10)
             MDIconButton:
-                icon: "home"
+                icon: "bug"
                 size_hint: None, None
                 size: dp(40), dp(40)
             MDRaisedButton:
-                text: "Return to Home"
+                text: "Debug Screen"
                 size_hint: 1, None
                 height: dp(50)
                 md_bg_color: 0.1, 0.5, 0.9, 1
@@ -321,14 +357,14 @@ ScreenManager:
         BoxLayout:
             size_hint_y: None
             height: dp(48)
-            padding: dp(10)
+            padding: dp(5)
             spacing: dp(10)
 
             Widget:  # Spacer to push button to the right
                 size_hint_x: 1
 
             MDRaisedButton:
-                text: 'Back to Main'
+                text: 'Back'
                 on_press: root.manager.current = "main"
                 size_hint_x: None
                 width: dp(120)
@@ -338,9 +374,9 @@ ScreenManager:
             MDBoxLayout:
                 orientation: "vertical"
                 spacing: dp(15)
-                padding: [dp(20), dp(0), dp(20), dp(20)]  # Reduced top padding
-                pos_hint: {"center_x": 0.5, "center_y": 0.5}
-                size_hint: 0.9, None
+                padding: [dp(20), dp(20), dp(20), dp(20)]  # Reduced top padding
+                pos_hint: {"center_x": 0.5}
+                size_hint: 1,None
                 height: self.minimum_height
                 canvas.before:
                     Color:
@@ -384,6 +420,38 @@ ScreenManager:
                     font_size: sp(20)
                     size_hint_y: None
                     height: dp(40)
+                MDLabel:
+                    id: imu_text
+                    text: "IMU: --"
+                    halign: "center"
+                    theme_text_color: "Custom"
+                    text_color: 0.2, 0.2, 0.2, 1
+                    font_style: "H6"
+                    font_size: sp(20)
+                    size_hint_y: None
+                    height: dp(40)
+
+                MDLabel:
+                    id: vibration_text
+                    text: "Vibration: --"
+                    halign: "center"
+                    theme_text_color: "Custom"
+                    text_color: 0.2, 0.2, 0.2, 1
+                    font_style: "H6"
+                    font_size: sp(20)
+                    size_hint_y: None
+                    height: dp(40)
+                MDLabel:
+                    id: roll_text
+                    text: "Attitude: --"
+                    halign: "center"
+                    theme_text_color: "Custom"
+                    text_color: 0.2, 0.2, 0.2, 1
+                    font_style: "H6"
+                    font_size: sp(20)
+                    size_hint_y: None
+                    height: dp(40)
+               
 
 
 
@@ -419,20 +487,29 @@ ScreenManager:
             text: 'Scan & Connect'
             size_hint_y: None
             height: '50dp'
-            on_release: root.scan_and_connect()
-        MDRaisedButton:
-            text: "Set Home Position"
-            size_hint: 0.5, None
-            height: dp(50)
-            pos_hint: {"center_x": 0.5}
-            on_press: root.set_home_position()     
+            on_release: root.scan_and_connect()   
         MDRaisedButton:
             text: "Back to Main"
             size_hint: 0.5, None
             height: dp(50)
             pos_hint: {"center_x": 0.5}
             on_press: root.manager.current = "main"
+        MDRaisedButton:
+            text: "Arm Vehicle"
+            size_hint: 0.5, None
+            height: dp(50)
+            pos_hint: {"center_x": 0.5}
+            on_press: root.send_arm_command(True)
+
+        MDRaisedButton:
+            text: "Disarm Vehicle"
+            size_hint: 0.5, None
+            height: dp(50)
+            pos_hint: {"center_x": 0.5}
+            on_press: root.send_arm_command(False)
+
 '''
+
 
 
 class ConnectionTestScreen(MDScreen):
@@ -493,6 +570,14 @@ class StatsScreen(MDScreen):
     def update_gps_status(self, text):
         self.ids.gps_status.text = text
 
+    def update_imu(self, x, y, z):
+        self.ids.imu_text.text = f"IMU: X={x:.2f}, Y={y:.2f}, Z={z:.2f}"
+
+    def update_vibration(self, x, y, z):
+        self.ids.vibration_text.text = f"Vibration: X={x:.2f}, Y={y:.2f}, Z={z:.2f}"
+
+    def update_attitude(self, roll, pitch, yaw):
+        self.ids.roll_text.text = f":Roll={roll:.1f}°, Pitch={pitch:.1f}°, Yaw={yaw:.1f} "
 
 class MAVLinkScreen(MDScreen):
     def __init__(self, **kwargs):
@@ -510,6 +595,9 @@ class MAVLinkScreen(MDScreen):
 
     def get_stats_screen(self):
         return self.manager.get_screen("stats")
+
+    def get_maps_screen(self):
+        return self.manager.get_screen("maps")
 
     @mainthread
     def log(self, msg):
@@ -566,6 +654,7 @@ class MAVLinkScreen(MDScreen):
 
     def read_loop(self):
         self.log("[MAVLink] Starting MAVLink read thread...")
+        stats = self.get_stats_screen()
         while True:
             try:
                 chunk = self.serial_port.read(64)
@@ -579,7 +668,20 @@ class MAVLinkScreen(MDScreen):
                             if msg.get_type() == "GPS_RAW_INT":
                                 self.last_gps_msg = msg
                             elif msg.get_type() == "HEARTBEAT":
-                                self.last_heartbeat_time = time.time()
+                                self.target_system = msg.get_srcSystem()
+                                self.target_component = msg.get_srcComponent()
+                            elif msg.get_type() == "RAW_IMU":
+                                self.last_imu = msg
+                            elif msg.get_type() == "VIBRATION":
+                                self.last_vibration = msg
+                            elif msg.get_type() == "ATTITUDE":
+                                self.last_attitude = msg
+
+
+
+
+                            elif msg.get_type() == "COMMAND_ACK":
+                                self.log(f"[ACK] Command {msg.command} result: {msg.result}")
 
                     except Exception:
                         continue
@@ -598,27 +700,42 @@ class MAVLinkScreen(MDScreen):
     @mainthread
     def update_ui_from_messages(self):
         stats = self.get_stats_screen()
-
+       # maps = self.get_maps_screen()
         if self.last_gps_msg:
             lat = self.last_gps_msg.lat / 1e7
             lon = self.last_gps_msg.lon / 1e7
             alt = self.last_gps_msg.alt / 1e3
             sats = self.last_gps_msg.satellites_visible
 
+
             gps_text = f"GPS: Lat {lat:.6f}, Lon {lon:.6f}, Alt {alt:.1f}m, Sats: {sats}"
             self.log(gps_text)
-            app = MDApp.get_running_app()
+            app = MyApp.get_running_app()
             app.gps_lat = lat
             app.gps_lon = lon
             stats.update_gps_status(gps_text)
 
 
-        # Example: Set fake battery level for now
-        stats.update_battery_level(72)
 
-        # Example: Set speed from global_position_int if available
-        if hasattr(self, 'last_speed'):
-            stats.update_speed(self.last_speed)
+
+
+        if hasattr(self, 'last_imu'):
+            imu = self.last_imu
+            self.log(f"IMU: Accel=({imu.xacc},{imu.yacc},{imu.zacc}) Gyro=({imu.xgyro},{imu.ygyro},{imu.zgyro})")
+            stats.update_imu(imu.xacc / 1000.0, imu.yacc / 1000.0, imu.zacc / 1000.0)
+
+        if hasattr(self, 'last_vibration'):
+            vib = self.last_vibration
+            self.log(f"Vibration: X={vib.vibration_x}, Y={vib.vibration_y}, Z={vib.vibration_z}")
+            stats.update_vibration(vib.vibration_x, vib.vibration_y, vib.vibration_z)
+        if hasattr(self, 'last_attitude'):
+            att = self.last_attitude
+            roll = att.roll
+            pitch = att.pitch
+            yaw = att.yaw
+            stats.update_attitude(roll, pitch, yaw)
+            self.log(f"ATTITUDE: Roll={roll:.1f}°, Pitch={pitch:.1f}°, Yaw={yaw:.1f}°")
+
 
     def process_home_position(self, msg):
         lat = msg.latitude / 1e7
@@ -626,6 +743,26 @@ class MAVLinkScreen(MDScreen):
         alt = msg.altitude / 1e3
         self.home_position = (lat, lon, alt)
         self.update_status(f"Home set: {lat:.6f}, {lon:.6f}")
+
+    def send_arm_command(self, arm=True):
+        if not self.mav:
+            self.log("[ARM] MAVLink not connected.")
+            return
+
+        try:
+            self.log(f"[ARM] Sending {'ARM' if arm else 'DISARM'} command...")
+            self.mav.command_long_send(
+                self.target_system,
+                self.target_component,
+                mavlink2.MAV_CMD_DO_SET_MODE,
+                0,
+                1,  # Mode (e.g., MAV_MODE_MANUAL_ARMED)
+                0, 0, 0, 0, 0, 0
+            )
+        except Exception as e:
+            self.log(f"[ARM ERROR] {e}")
+
+
 
     def update_gps_display(self, lat, lon, alt, fix_type, satellites):
         fix_types = {
@@ -654,16 +791,10 @@ class MAVLinkScreen(MDScreen):
         lat1, lon1, alt1 = self.current_position
         lat2, lon2, alt2 = self.home_position
 
-        # Simple distance calculation (for demo purposes)
         distance = ((lat2 - lat1) ** 2 + (lon2 - lon1) ** 2) ** 0.5 * 111.32  # approx km per degree
         bearing = math.degrees(math.atan2(lon2 - lon1, lat2 - lat1))
 
         self.update_status(f"Returning home\nDistance: {distance:.2f}km\nBearing: {bearing:.1f}°")
-
-        # Here you would send MAVLink commands to navigate home
-        # For example:
-        # self.send_guided_mode()
-        # self.send_nav_command(lat2, lon2, alt2)
 
 
 class PolygonLines(Widget):
@@ -687,23 +818,35 @@ class GeofencingMap(MapView):
     min_zoom = NumericProperty(1)
     max_zoom = NumericProperty(20)
 
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.user_marker = MapMarker(lat=50.664440, lon=-120.342985, source='user_icon.png')
+        app = MyApp.get_running_app()
+        user_icon_path = extract_asset_to_storage('user_icon.png')
+        self.user_marker = MapMarker(lat=app.gps_lat, lon=app.gps_lon, source=user_icon_path)
+
         self.add_marker(self.user_marker)
         self.polygon_markers = []
         self.polygon_lines = PolygonLines()
         self.add_widget(self.polygon_lines)
         self.bind(on_map_relocated=self.update_lines)
-        Clock.schedule_interval(self.simulate_position_update, 2)
+        Clock.schedule_interval(self.simulate_position_update, 1)
         self.status_label = None
         self.sound = None
         self.sound_enabled = True
         self.load_alert_sound()
 
+
+
+    def get_stats_screen(self):
+        return self.manager.get_screen("stats")
+
+    def update_gps_status(self, text):
+        self.ids.gps_status.text = text
+
     def load_alert_sound(self):
         try:
-            self.sound = SoundLoader.load('alert.wav')  # Place alert.wav in your app directory
+            self.sound = SoundLoader.load('assets/alert.wav')  # Place alert.wav in your app directory
             if self.sound:
                 self.sound.volume = 1  # Reduce volume to 50%
         except Exception as e:
@@ -763,7 +906,8 @@ class GeofencingMap(MapView):
         return super().on_touch_down(touch)
 
     def add_polygon_marker(self, latlon):
-        marker = MapMarker(lat=latlon.lat, lon=latlon.lon, source='vertex_icon.png')
+        icon_path = extract_asset_to_storage('vertex_icon.png')
+        marker = MapMarker(lat=latlon.lat, lon=latlon.lon, source=icon_path)
         marker.size = (24, 24)
         self.add_marker(marker)
         self.polygon_markers.append(marker)
@@ -797,11 +941,13 @@ class GeofencingMap(MapView):
         self.zoom = max(self.zoom - 1, self.min_zoom)
 
     def simulate_position_update(self, dt):
-        app = MDApp.get_running_app()
+        app = MyApp.get_running_app()
         lat = app.gps_lat
         lon = app.gps_lon
 
-        if lat != 0.0 and lon != 0.0:  # Make sure it's initialized
+        print(f"[GEOFENCE] Simulated GPS: lat={lat}, lon={lon}")
+
+        if lat != 0.0 and lon != 0.0:
             self.update_user_position(lat, lon)
 
     def update_user_position(self, lat, lon):
