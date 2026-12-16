@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB devices that should launch Paddlepod when plugged in (vendor IDs in decimal). -->
+<resources>
+    <usb-device vendor-id="1027" product-id="24577" />  <!-- FTDI FT232R -->
+    <usb-device vendor-id="1027" product-id="24592" />  <!-- FTDI FT2232 -->
+    <usb-device vendor-id="4292" />                     <!-- Silicon Labs CP210x (SiK telemetry radios) -->
+    <usb-device vendor-id="6790" />                     <!-- WCH CH340 -->
+    <usb-device vendor-id="9025" />                     <!-- Arduino -->
+    <usb-device vendor-id="9900" />                     <!-- 3DR / Pixhawk -->
+    <usb-device vendor-id="11694" />                    <!-- CubePilot -->
+</resources>

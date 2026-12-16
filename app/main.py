@@ -19,10 +19,6 @@ from kivy.graphics import Color, Line
 from kivymd.uix.button import MDFloatingActionButton
 import math
 from kivy.clock import mainthread
-from kivy.core.audio import SoundLoader
-from kivy.properties import ListProperty, BooleanProperty, NumericProperty
-from kivy.clock import Clock
-from kivy_garden.mapview import MapView, MapMarker
 from kivy.utils import platform as core_platform
 
 if core_platform == 'android':
@@ -523,22 +519,33 @@ class ConnectionTestScreen(MDScreen):
     def test_connection(self, dt=None):
         try:
             if 'status_label' in self.ids:
-                self.ids.status_label.text = "Testing connection..."
-                Clock.schedule_once(self.fake_connection_success, 2)
+                self.ids.status_label.text = "Checking for USB devices..."
+                Clock.schedule_once(self.report_usb_status, 1)
             else:
                 print("Error: status_label not found in ids")
         except Exception as e:
             print(f"Error in test_connection: {e}")
 
-    def fake_connection_success(self, dt):
+    def report_usb_status(self, dt):
+        if core_platform == 'android':
+            try:
+                devices = usb.get_usb_device_list()
+            except Exception as e:
+                print(f"Error listing USB devices: {e}")
+                devices = []
+            if devices:
+                text = f"USB device found: {devices[0].getDeviceName()}"
+            else:
+                text = "No USB device found. Plug in the autopilot, then use MAVLink > Connect."
+        else:
+            text = "Desktop mode: USB serial is only available on Android."
+
         try:
             if 'status_label' in self.ids:
-                self.ids.status_label.text = "Connection Successful!"
-                Clock.schedule_once(self.go_to_main, 1)
-            else:
-                print("Error: status_label not found in ids")
+                self.ids.status_label.text = text
+            Clock.schedule_once(self.go_to_main, 2)
         except Exception as e:
-            print(f"Error in fake_connection_success: {e}")
+            print(f"Error in report_usb_status: {e}")
 
     def go_to_main(self, dt):
         try:
@@ -676,6 +683,10 @@ class MAVLinkScreen(MDScreen):
                                 self.last_vibration = msg
                             elif msg.get_type() == "ATTITUDE":
                                 self.last_attitude = msg
+                            elif msg.get_type() == "SYS_STATUS":
+                                self.last_sys_status = msg
+                            elif msg.get_type() == "VFR_HUD":
+                                self.last_vfr_hud = msg
 
 
 
@@ -728,11 +739,16 @@ class MAVLinkScreen(MDScreen):
             vib = self.last_vibration
             self.log(f"Vibration: X={vib.vibration_x}, Y={vib.vibration_y}, Z={vib.vibration_z}")
             stats.update_vibration(vib.vibration_x, vib.vibration_y, vib.vibration_z)
+        if hasattr(self, 'last_sys_status') and self.last_sys_status.battery_remaining >= 0:
+            stats.update_battery_level(self.last_sys_status.battery_remaining)
+        if hasattr(self, 'last_vfr_hud'):
+            stats.update_speed(self.last_vfr_hud.groundspeed * 3.6)  # m/s -> km/h
         if hasattr(self, 'last_attitude'):
             att = self.last_attitude
-            roll = att.roll
-            pitch = att.pitch
-            yaw = att.yaw
+            # MAVLink ATTITUDE angles are in radians
+            roll = math.degrees(att.roll)
+            pitch = math.degrees(att.pitch)
+            yaw = math.degrees(att.yaw)
             stats.update_attitude(roll, pitch, yaw)
             self.log(f"ATTITUDE: Roll={roll:.1f}°, Pitch={pitch:.1f}°, Yaw={yaw:.1f}°")
 
@@ -754,9 +770,9 @@ class MAVLinkScreen(MDScreen):
             self.mav.command_long_send(
                 self.target_system,
                 self.target_component,
-                mavlink2.MAV_CMD_DO_SET_MODE,
+                mavlink2.MAV_CMD_COMPONENT_ARM_DISARM,
                 0,
-                1,  # Mode (e.g., MAV_MODE_MANUAL_ARMED)
+                1 if arm else 0,  # param1: 1 = arm, 0 = disarm
                 0, 0, 0, 0, 0, 0
             )
         except Exception as e:

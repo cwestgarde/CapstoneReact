@@ -1,212 +1,104 @@
+# Paddlepod
 
-Paddlepod Android App
+An Android ground-control app for **Paddlepod**, a GPS-guided autopilot and
+geofencing system for small watercraft such as paddleboards. The phone connects
+to an ArduPilot flight controller over a **USB-serial cable**, decodes its
+binary **MAVLink** telemetry in real time, and sends commands back.
 
-An Android-based control and telemetry app for the Paddlepod Project — a GPS-guided autopilot and geofencing system for small watercraft like paddleboards. 
-Built in collaboration with SuperFly Aerial, this app integrates MAVLink telemetry, OpenStreetMap visualization, and USB serial communication for real-time monitoring and control.
+Built as a university capstone project in partnership with **SuperFly Aerial**.
 
----
+## What it does
 
-🧭 Overview
+- **Live telemetry:** battery level, ground speed, GPS fix and satellite count,
+  IMU accelerations, vibration levels, and roll / pitch / yaw.
+- **Geofencing:** tap three points on an OpenStreetMap view to draw a fence;
+  the board's live GPS position is checked against it every second, with a
+  sound and on-screen alert when it leaves the area.
+- **Vehicle control:** arm and disarm the autopilot.
+- **Debug console:** scan for USB devices, connect, and watch decoded MAVLink
+  traffic and command acknowledgements.
 
-The Paddlepod app connects to a MAVLink-compatible autopilot (e.g., ArduPilot) over a USB-serial interface to:
+## How it works
 
-- Display live GPS tracking on a map
-- Enable Interactive geofencing with sound alerts
-- Show real-time telemetry (Battery, IMU, Vibration, GPS)
-- Allow vehicle control (Arm, Set Home, etc.)
-- Provide a debug console for MAVLink messages
-
----
-
-🚀 Screens & Features
-
-| Screen               |Description                                                                 |
-|----------------------|----------------------------------------------------------------------------|
-| Connection Test      | Automatically checks USB device connection at startup                      |
-| Main Dashboard       | Entry point to all core functionalities: Stats, Geofencing, Debug          |
-| Stats Screen         | Telemetry: Battery %, GPS fix, satellites, speed, IMU, vibration           |
-| MAVLink Debug        | USB serial console + commands: Connect, Arm/Disarm, Set Home               |
-| Maps / Geofencing    | MapView with tap-to-draw triangle geofence, GPS tracking, breach alerts    |
-
----
-
-🧩 Frontend Architecture
-
-The UI is defined using Kivy’s KV Language, embedded directly in `main.py` as:
-
-```python
-Builder.load_string(KV)
+```mermaid
+flowchart LR
+    FC["ArduPilot flight controller<br/>(or SiK telemetry radio)"] -- "USB OTG<br/>serial @ 57600 baud" --> USB["usb4a / usbserial4a<br/>Android USB host API"]
+    USB -- "raw bytes" --> Parser["PyMAVLink v2 parser<br/>(background thread)"]
+    Parser -- "GPS_RAW_INT, ATTITUDE, RAW_IMU,<br/>VIBRATION, SYS_STATUS, VFR_HUD" --> UI["Kivy / KivyMD UI<br/>(main thread)"]
+    UI -- "COMMAND_LONG<br/>(arm / disarm)" --> Parser
+    Parser -- "encoded frames" --> USB
 ```
 
-🏗 Root Widget Structure
+1. **USB serial:** Android doesn't expose serial ports as files, so the app
+   uses the USB host API (via `usb4a` / `usbserial4a`) to request permission and
+   open the device at 57600 baud. Plugging in a supported adapter
+   (FTDI, CP210x, CH340, Pixhawk, CubePilot) launches the app automatically.
+2. **Protocol decoding:** a background thread reads the byte stream and feeds
+   it to PyMAVLink's MAVLink 2 parser, keeping the latest message of each type.
+3. **UI updates:** decoded values are pushed to the Kivy UI on the main thread
+   (`@mainthread`), converting units along the way (degrees ×10⁻⁷ to decimal
+   degrees, radians to degrees, m/s to km/h).
+4. **Commands:** arm and disarm are sent as `MAV_CMD_COMPONENT_ARM_DISARM`
+   addressed to the system and component IDs learned from the autopilot's
+   heartbeat.
 
-```kv
-ScreenManager:
-    ConnectionTestScreen:
-    MainScreen:
-    StatsScreen:
-    MAVLinkScreen:
-    MapsScreen:
-```
+**Why Kivy + PyMAVLink?** The team first tried React Native and native Android
+(Java with MAVSDK, and Chaquopy-embedded Python) before settling on this stack.
+The full write-up of what went wrong with each approach and why this one won is
+in [docs/mavlink-on-android.pdf](docs/mavlink-on-android.pdf).
 
-Each screen is an `MDScreen` class in Python with its own layout and functionality.
+## Building the APK
 
-🔄 Switching Screens
-Navigate using:
+Requires Linux or macOS with Python 3.8–3.11, and an Android phone with USB OTG.
 
-```python
-self.manager.current = "screen_name"
-```
-
-Example (KV):
-```kv
-on_press: root.manager.current = "maps"
-```
-
----
-
-🛠️ Installation & Android Build Guide
-
-🔧 Prerequisites
-
-- Python 3.8 – 3.11
-- Android SDK + NDK installed
-- USB OTG-compatible Android device
-- `buildozer` & `cython`
-
-Install:
 ```bash
 pip install buildozer cython
+cd app
+buildozer -v android debug          # first build downloads the Android SDK/NDK
+buildozer android deploy run logcat # install and stream logs over adb
 ```
 
----
+Then plug the flight controller (or telemetry radio) into the phone, accept
+the USB permission prompt, and open **Debug Screen → Scan & Connect**.
 
-📦 Python Dependencies
-
-Inside your virtual environment:
-```bash
-pip install kivy kivymd pymavlink kivy_garden.mapview usb4a usbserial4a
-```
-
----
-
-⚙️ Buildozer Configuration
-
-**Edit `buildozer.spec`:**
-```ini
-[app]
-title = MAVLink Telemetry
-package.name = mavlinktelemetry
-package.domain = org.yourdomain
-source.dir = .
-version = 0.1
-requirements = python3,kivy,kivymd,usbserial4a,pymavlink,pyserial
-android.permissions = INTERNET,WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE,ACCESS_FINE_LOCATION,ACCESS_COARSE_LOCATION,USB_PERMISSION,USB_HOST
-android.api = 33
-android.ndk = 25c
-android.arch = armeabi-v7a, arm64-v8a
-p4a.branch = develop
-android.manifest_intent_filters = intent-filter.xml
-android.manifest_launch_mode = singleTask
-android.add_src = src
-android.add_xml = device_filter.xml
-```
-
----
-
-🧩 USB Support Files
-
- `device_filter.xml` (USB device compatibility)
-```xml
-<resources>
-    <usb-device vendor-id="1027" product-id="24577" />
-    <usb-device vendor-id="1027" product-id="24592" />
-    <usb-device vendor-id="4292" />
-    <usb-device vendor-id="6790" />
-    <usb-device vendor-id="9025" />
-</resources>
-```
-
-`intent-filter.xml` (USB attach intent)
-```xml
-<intent-filter>
-    <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-</intent-filter>
-<meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
-           android:resource="@xml/device_filter" />
-```
-
----
-
- 🏗 Project Structure
-
-```
-PaddlepodApp/
-├── main.py
-├── buildozer.spec
-├── intent-filter.xml
-├── device_filter.xml
-└── assets/
-    ├── alert.wav
-    ├── user_icon.png
-    └── vertex_icon.png
-```
-
----
-
-📱 Build & Deploy APK
+For desktop work on the UI and map (no USB serial):
 
 ```bash
-buildozer -v android debug
+pip install -r app/requirements.txt
+python app/main.py
 ```
 
-> 💡 **Tip:** First-time builds might fail. Fix formatting issues, then retry. Monitor tracebacks for Python or spec file bugs.
+`tools/find_serial_port.py` lists candidate MAVLink serial ports on a laptop
+for bench testing.
 
----
+## Project layout
 
-🔌 MAVLink Integration
+```
+app/
+├── main.py              App: screens (KV layout), USB/MAVLink link, geofence map
+├── buildozer.spec       Android build configuration
+├── device_filter.xml    USB vendor IDs that auto-launch the app
+├── intent-filter.xml    USB_DEVICE_ATTACHED intent
+└── assets/              Map marker icons and geofence alert sound
+docs/
+└── mavlink-on-android.pdf   Technology evaluation write-up
+tools/
+└── find_serial_port.py      Desktop serial-port finder
+```
 
-- **Connect** via USB serial @ 57600 baud
-- **Parses**: Heartbeat, GPS, IMU, battery, vibration
-- **Send Commands**: Arm/Disarm, Set Home
-- **Debug console** displays raw telemetry
+## Status
 
----
+Bench-tested with simulated GPS and MAVLink feeds and with ArduPilot USB
+telemetry. Field testing on the water was in progress when the capstone
+concluded.
 
-🗺 Geofencing Features
+## Team
 
-- Tap **3 points** on the map to define triangle geofence
-- Map updates with **real-time GPS position**
-- **Alerts** (sound + visual) on geofence breach
-- Toggle **alert sound** in the Maps UI
-
----
-
-🧪 Testing & Status
-
--  Bench-tested with simulated GPS and MAVLink feeds
--  Compatible with ArduPilot USB telemetry
-- Live field testing in progress
-- Ensure USB & Location permissions are granted on Android
-
----
-
-🔗 References
-
-- [Kivy Docs](https://kivy.org/doc/stable/)
-- [KivyMD Docs](https://kivymd.readthedocs.io/en/latest/)
-- [MAVLink Protocol](https://mavlink.io/en/)
-- [MapView (Kivy Garden)](https://github.com/kivy-garden/garden.mapview)
-
----
-
-👥 Project Team
-
-| Name              | Role                                 |
-|-------------------|--------------------------------------|
-| Geetanshu Kamboj  | Student                              |
-| Shivansh Joshi    | Student                              |
-| Harleen Kaur      | Student                              |
-| Conner Westagarde | Student                              |
-| Dr. Kevin O'Neil  | Instructor & Mentor                  |
-| Andrew Challenger | Mentor & Technical Advisor           |
+| Name | Role |
+| --- | --- |
+| Shivansh Joshi | Student developer |
+| Geetanshu Kamboj | Student developer |
+| Harleen Kaur | Student developer |
+| Conner Westgarde | Student developer |
+| Dr. Kevin O'Neil | Instructor and mentor |
+| Andrew Challenger | Mentor and technical advisor |

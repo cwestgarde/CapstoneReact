@@ -1,18 +1,18 @@
 [app]
 
 # (str) Title of your application
-title = My Application
+title = Paddlepod
 
 # (str) Package name
-package.name = myapp
+package.name = paddlepod
 
 # (str) Package domain (needed for android/ios packaging)
-package.domain = org.test
+package.domain = org.paddlepod
 
 # (str) Source code where the main.py live
 source.dir = .
 # (list) Source files to include (let empty to include all the files)
-source.include_exts = py,png,jpg,kv,atlas, cython
+source.include_exts = py,png,jpg,kv,atlas,wav
 
 # (list) List of inclusions using pattern matching
 #source.include_patterns = assets/*,images/*.png
@@ -40,17 +40,19 @@ version = 0.1
 # Source files to include (e.g., .py, .kv, .png, etc.)
 
 # List of requirements (libraries your app depends on)
-requirements = python3,kivy,pymavlink,pyserial, cython, pyjnius, usb4a, usbserial4a
+requirements = python3,kivy,kivymd,mapview,pymavlink,pyserial,cython,pyjnius,usb4a,usbserial4a
 
-# Android permissions
-android.permissions = android.permission.USB_PERMISSION
-android:permissions = android.hardware.usb.host
+# Android permissions (INTERNET for map tiles, location for the phone's own GPS).
+# USB access is granted at runtime by the user, not via a manifest permission.
 android.permissions = INTERNET, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION
+android.features = android.hardware.usb.host
 
-# (str) Custom source folders for requirements
-# Sets custom source for any requirements with recipes
-# requirements.source.kivy = ../../kivy
+# Launch the app when a supported USB-serial device is plugged in
 android.manifest.intent_filters = intent-filter.xml
+android.add_resources = device_filter.xml:xml/device_filter.xml
+
+# Ship assets/ inside the APK so they can be read through Android's AssetManager
+android.add_assets = assets:assets
 android.p4a_whitelist = lib-dynload/termios.so
 
 

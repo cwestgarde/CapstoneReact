@@ -1,0 +1,7 @@
+# Desktop development (UI and map only; USB serial needs Android).
+# Android builds take their dependencies from buildozer.spec instead.
+kivy
+kivymd<2
+mapview
+pymavlink
+pyserial
